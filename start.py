@@ -56,7 +56,6 @@ def load_and_prepare_data():
         convos = examples["conversations"]
         return {"formatted_conversations": convos}
     
-    # ← Verwendet die globale Funktion
     dataset = dataset.map(convert_to_conversations_format, num_proc=4)
     dataset = dataset.map(formatting_prompts_func, batched=True, num_proc=4)
     
@@ -95,10 +94,6 @@ class MCAccuracyCallback(TrainerCallback):
     def on_step_end(self, args, state, control, model=None, **kwargs):
         if self.eval_frequency == "steps" and state.global_step % self.step_interval == 0:
             self.run_evaluation(model, f"Step {state.global_step}", state.global_step)
-
-    #def on_train_end(self, args, state, control, model=None, **kwargs):
-    #   if self.final_eval:
-    #       self.run_evaluation(model, "🎯 FINAL EVALUATION", state.global_step)
     
     def run_evaluation(self, model, prefix, global_step):
         print(f"\n=== {prefix} - Starting MC Evaluation ===")
@@ -152,14 +147,12 @@ class MCAccuracyCallback(TrainerCallback):
                         if decoded_output.upper() == expected_response.upper():
                             correct_answers += 1
 
-                        # 🔥 WICHTIG: Memory cleanup nach jedem Sample
                         del inputs, outputs
                         torch.cuda.empty_cache()
                             
                     except Exception as e:
                         continue
                 
-                # Domain-Ergebnisse berechnen und speichern
                 domain_accuracy = correct_answers / sample_size if sample_size > 0 else 0
                 domain_accuracies[f"mc_accuracy/{domain}"] = domain_accuracy
                 print(f"{correct_answers}/{sample_size} = {domain_accuracy:.1%}")
@@ -167,13 +160,11 @@ class MCAccuracyCallback(TrainerCallback):
                 total_questions += sample_size
                 total_correct_answers += correct_answers
             
-            # Gesamt-Ergebnisse
             if total_questions > 0:
                 overall_accuracy = total_correct_answers / total_questions
                 print(f"\n{prefix} - Overall MC Accuracy: {total_correct_answers}/{total_questions} = {overall_accuracy:.1%}")
                 
-                
-                # Best Accuracy Tracking
+               
                 if overall_accuracy > self.best_accuracy:
                     self.best_accuracy = overall_accuracy
                     print(f"🎉 New best accuracy: {overall_accuracy:.1%}")
@@ -188,15 +179,12 @@ class MCAccuracyCallback(TrainerCallback):
             model.train()
             
 
-# Haupt-Training Funktion für Sweep
 def train_model_sweep(config=None):
     """Training Funktion"""
             
-    # Data
     dataset = load_and_prepare_data()
     domain_questions = create_domain_questions(dataset)
             
-    # Model Loading
     model, tokenizer = FastModel.from_pretrained(
         model_name="unsloth/gemma-3-4b-it",
         max_seq_length=2048,
@@ -221,7 +209,6 @@ def train_model_sweep(config=None):
     
     dataset = dataset.map(formatting_prompts_func, batched=True,  num_proc=4)
     
-    # PEFT Model - jetzt mit Sweep-Parametern
     model = FastModel.get_peft_model(
         model,
         finetune_vision_layers=False,
@@ -237,14 +224,12 @@ def train_model_sweep(config=None):
         use_dora=False,
     )
     
-    # Callback
     mc_callback = MCAccuracyCallback(domain_questions, tokenizer, sample_size=10)
 
     batch_config = config["batch_config"]
     per_device_batch_size = batch_config["per_device_train_batch_size"]
     grad_accumulation = batch_config["gradient_accumulation_steps"]
     
-    # Trainer 
     trainer = SFTTrainer(
         model=model,
         tokenizer=tokenizer,
@@ -274,7 +259,6 @@ def train_model_sweep(config=None):
         ),
     )
     
-    # Training
     trainer = train_on_responses_only(
         trainer,
         instruction_part="<start_of_turn>user\n",
@@ -286,8 +270,6 @@ def train_model_sweep(config=None):
            
 
 def main():
-    """Hauptfunktion mit Sweep Configuration"""
-    
     config = {
         "dataset_name": "train_2000",
         "lora_r": 16,
